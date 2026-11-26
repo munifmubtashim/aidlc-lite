@@ -1,0 +1,11 @@
+rules:
+  - id: aidlc.javascript.dynamic-evaluation
+    languages: [javascript, typescript]
+    message: Avoid dynamic code evaluation in experiment framework code.
+    severity: ERROR
+    metadata:
+      category: security
+      technology: [javascript, typescript]
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: new Function(...)

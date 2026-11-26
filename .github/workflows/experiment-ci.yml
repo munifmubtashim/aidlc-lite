@@ -1,0 +1,176 @@
+name: Experiment candidate CI
+
+run-name: M3 CI ${{ inputs.request_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        description: Idempotency key issued by the experiment controller
+        required: true
+        type: string
+      run_id:
+        description: Scheduled run identity
+        required: true
+        type: string
+      sequence:
+        description: Candidate checkpoint sequence
+        required: true
+        type: string
+      attempt:
+        description: Bounded per-run CI request attempt
+        required: true
+        type: string
+      pipeline_version:
+        description: Versioned shared Group B and C pipeline
+        required: true
+        type: string
+      workflow_id:
+        description: Trusted numeric Actions workflow identity
+        required: true
+        type: string
+      candidate_ref:
+        description: Immutable run-scoped candidate ref
+        required: true
+        type: string
+      candidate_sha:
+        description: Exact candidate commit to check
+        required: true
+        type: string
+      candidate_digest:
+        description: SHA-256 of the canonical candidate file manifest
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: experiment-ci-${{ inputs.request_id }}
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the trusted workflow revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .trusted
+          persist-credentials: false
+
+      - name: Verify dispatch identity
+        working-directory: .trusted
+        env:
+          REQUEST_ID: ${{ inputs.request_id }}
+          RUN_ID: ${{ inputs.run_id }}
+          SEQUENCE: ${{ inputs.sequence }}
+          ATTEMPT: ${{ inputs.attempt }}
+          PIPELINE_VERSION: ${{ inputs.pipeline_version }}
+          WORKFLOW_ID: ${{ inputs.workflow_id }}
+          CANDIDATE_REF: ${{ inputs.candidate_ref }}
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+          CANDIDATE_DIGEST: ${{ inputs.candidate_digest }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: node scripts/verify-ci-dispatch.mjs
+
+      - name: Check out the exact candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.candidate_ref }}
+          path: candidate
+          persist-credentials: false
+
+      - name: Verify the candidate commit and content digest
+        env:
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+          CANDIDATE_DIGEST: ${{ inputs.candidate_digest }}
+        run: node .trusted/scripts/verify-ci-candidate.mjs candidate
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.x
+          check-latest: false
+
+      - name: Install dependencies without exposing credentials
+        working-directory: candidate
+        run: env -i PATH="$PATH" HOME="$RUNNER_TEMP/m3-untrusted-home" CI=true npm ci
+
+      - name: Build native and TypeScript outputs
+        working-directory: candidate
+        run: env -i PATH="$PATH" HOME="$RUNNER_TEMP/m3-untrusted-home" CI=true npm run build
+
+      - name: Type check
+        working-directory: candidate
+        run: env -i PATH="$PATH" HOME="$RUNNER_TEMP/m3-untrusted-home" CI=true npx tsc --noEmit -p tsconfig.json
+
+      - name: Lint
+        working-directory: candidate
+        run: env -i PATH="$PATH" HOME="$RUNNER_TEMP/m3-untrusted-home" CI=true npx eslint .
+
+      - name: Check formatting
+        working-directory: candidate
+        run: env -i PATH="$PATH" HOME="$RUNNER_TEMP/m3-untrusted-home" CI=true npx prettier --check README.md AGENTS.md 'docs/**/*.md' 'src/**/*.ts' 'tests/**/*.ts' 'scripts/**/*.mjs' package.json tsconfig.json tsconfig.build.json eslint.config.js .prettierrc.json
+
+      - name: Run TypeScript tests
+        working-directory: candidate
+        run: env -i PATH="$PATH" HOME="$RUNNER_TEMP/m3-untrusted-home" CI=true npx vitest run tests
+
+      - name: Run Python compatibility baseline
+        working-directory: candidate
+        run: env -i PATH="$PATH" HOME="$RUNNER_TEMP/m3-untrusted-home" CI=true python3 -m unittest discover -s tests -v
+
+      - name: Run migration parity
+        working-directory: candidate
+        run: env -i PATH="$PATH" HOME="$RUNNER_TEMP/m3-untrusted-home" CI=true node scripts/migration-parity.mjs
+
+      - name: Audit npm dependencies
+        working-directory: candidate
+        run: env -i PATH="$PATH" HOME="$RUNNER_TEMP/m3-untrusted-home" CI=true npm audit --audit-level=high
+
+      - name: Install pinned Semgrep scanner
+        run: |
+          python3 -m venv "$RUNNER_TEMP/semgrep-env"
+          "$RUNNER_TEMP/semgrep-env/bin/pip" install --disable-pip-version-check 'semgrep==1.187.0'
+
+      - name: Run Semgrep security checks
+        working-directory: candidate
+        run: '"$RUNNER_TEMP/semgrep-env/bin/semgrep" scan --config p/security-audit --no-git-ignore src tests scripts aidlc'
+
+  attest:
+    if: always()
+    needs: [checks]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: write
+    steps:
+      - name: Check out only the trusted workflow revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .trusted
+          persist-credentials: false
+
+      - name: Publish trusted candidate attestation
+        working-directory: .trusted
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          RUN_ID: ${{ inputs.run_id }}
+          SEQUENCE: ${{ inputs.sequence }}
+          ATTEMPT: ${{ inputs.attempt }}
+          PIPELINE_VERSION: ${{ inputs.pipeline_version }}
+          CANDIDATE_REF: ${{ inputs.candidate_ref }}
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+          CANDIDATE_DIGEST: ${{ inputs.candidate_digest }}
+          WORKFLOW_ID: ${{ inputs.workflow_id }}
+          WORKFLOW_PATH: .github/workflows/experiment-ci.yml
+          CANDIDATE_CONCLUSION: ${{ needs.checks.result }}
+          GITHUB_WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: node scripts/publish-ci-attestation.mjs

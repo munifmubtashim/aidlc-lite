@@ -1,0 +1,56 @@
+{
+  "name": "aidlc-lite",
+  "version": "1.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "A lightweight, spec-driven development toolkit for AI coding assistants.",
+  "engines": {
+    "node": "24.x"
+  },
+  "bin": {
+    "aidlc": "dist/main.js"
+  },
+  "files": [
+    "dist/",
+    "native/",
+    "LICENSE",
+    "NOTICE",
+    "binding.gyp",
+    "README.md",
+    "CONTRIBUTING.md",
+    "docs/",
+    "runtime/local-ci/Dockerfile",
+    "runtime/local-ci/empty-ignore/.keep",
+    "runtime/local-ci/gitleaks.toml",
+    "runtime/local-ci/install-gitleaks.mjs",
+    "runtime/local-ci/security-inputs.json",
+    "runtime/local-ci/semgrep-rules/security.yml",
+    "scripts/provision-local-ci-runtime.mjs",
+    "templates/"
+  ],
+  "scripts": {
+    "build:native": "node scripts/build-native.mjs",
+    "build": "npm run build:native && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "check:shell": "bash -n scripts/check-environment.sh scripts/install.sh scripts/dev-check.sh scripts/provision-local-ci-runtime.sh",
+    "test": "npm run build && vitest run tests",
+    "lint": "eslint .",
+    "format:check": "prettier --check README.md AGENTS.md CLAUDE.md \".claude/**/*.md\" \"docs/**/*.md\" \"src/**/*.ts\" \"tests/**/*.ts\" \"scripts/**/*.mjs\" \"runtime/**/*.mjs\" \"runtime/**/*.mts\" package.json tsconfig.json tsconfig.build.json eslint.config.js .prettierrc.json",
+    "check": "npm run check:shell && npm run typecheck && npm run lint && npm run format:check && npm test"
+  },
+  "dependencies": {
+    "commander": "14.0.3",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/fs-ext": "2.0.3",
+    "@types/node": "24.19.2",
+    "fs-ext": "2.1.1",
+    "prettier": "3.10.1",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.74.0",
+    "vitest": "5.1.1",
+    "eslint": "10.15.0"
+  }
+}
