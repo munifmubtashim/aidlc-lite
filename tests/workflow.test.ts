@@ -23,7 +23,7 @@ import {
   quarantineBundle,
   snapshot,
 } from '../src/evidence.js';
-import { NativeFsBoundary as native } from '../src/native-fs.js';
+import { FS_BACKEND, NativeFsBoundary as native } from '../src/native-fs.js';
 import { Gate, GATES } from '../src/state.js';
 import { Ledger } from '../src/ledger.js';
 
@@ -980,65 +980,75 @@ describe('ported Milestone 1 Python regression scenarios', () => {
     expect((await fixture.stage('inception')).code).toBe(0);
   });
 
-  it('preserves a replacement temporary archive and its contents on capture failure', async () => {
-    await fixture.runCommand('start');
-    const ledgerBefore = await readFile(join(fixture.root, 'events.jsonl'));
-    let replacementName = '';
-    let movedOriginal = '';
-    syncState.fileSyncHook = async () => {
-      const archive = join(fixture.root, 'evidence');
-      const temporary = (await readdir(archive)).find((name) =>
-        name.startsWith('.capture-'),
-      );
-      expect(temporary).toBeDefined();
-      replacementName = temporary!;
-      movedOriginal = `${temporary}.retained`;
-      await rename(join(archive, temporary!), join(archive, movedOriginal));
-      await mkdir(join(archive, temporary!));
-      await writeFile(
-        join(archive, temporary!, 'replacement-sentinel'),
-        'must survive',
-      );
-    };
+  // Windows refuses to rename a folder while a file in it is open, so this
+  // swap cannot happen there.
+  it.skipIf(process.platform === 'win32')(
+    'preserves a replacement temporary archive and its contents on capture failure',
+    async () => {
+      await fixture.runCommand('start');
+      const ledgerBefore = await readFile(join(fixture.root, 'events.jsonl'));
+      let replacementName = '';
+      let movedOriginal = '';
+      syncState.fileSyncHook = async () => {
+        const archive = join(fixture.root, 'evidence');
+        const temporary = (await readdir(archive)).find((name) =>
+          name.startsWith('.capture-'),
+        );
+        expect(temporary).toBeDefined();
+        replacementName = temporary!;
+        movedOriginal = `${temporary}.retained`;
+        await rename(join(archive, temporary!), join(archive, movedOriginal));
+        await mkdir(join(archive, temporary!));
+        await writeFile(
+          join(archive, temporary!, 'replacement-sentinel'),
+          'must survive',
+        );
+      };
 
-    const result = await fixture.stage('inception');
-    expect(result.code).toBe(1);
-    expect(result.error).toContain(
-      `incomplete temporary archive retained at ${join(fixture.root, 'evidence', replacementName)}`,
-    );
-    expect(await readFile(join(fixture.root, 'events.jsonl'))).toEqual(
-      ledgerBefore,
-    );
-    expect(
-      await readFile(
-        join(fixture.root, 'evidence', replacementName, 'replacement-sentinel'),
-        'utf8',
-      ),
-    ).toBe('must survive');
-    expect(
-      await readdir(join(fixture.root, 'evidence', movedOriginal)),
-    ).toContain('requirements.md');
-
-    const root = native.openRoot(fixture.root);
-    try {
-      expect(evidenceExists(root, `evidence/${replacementName}`)).toBe(false);
+      const result = await fixture.stage('inception');
+      expect(result.code).toBe(1);
+      expect(result.error).toContain(
+        `incomplete temporary archive retained at ${join(fixture.root, 'evidence', replacementName)}`,
+      );
+      expect(await readFile(join(fixture.root, 'events.jsonl'))).toEqual(
+        ledgerBefore,
+      );
       expect(
-        await matchesBundle(
-          root,
-          `evidence/${replacementName}`,
-          'inception',
-          'not-a-digest',
-          fixture.root,
+        await readFile(
+          join(
+            fixture.root,
+            'evidence',
+            replacementName,
+            'replacement-sentinel',
+          ),
+          'utf8',
         ),
-      ).toBe(false);
-    } finally {
-      native.close(root);
-    }
-    expect((await fixture.stage('inception')).code).toBe(0);
-    expect(
-      (await fixture.command('status', ['--run', fixture.runId])).code,
-    ).toBe(0);
-  });
+      ).toBe('must survive');
+      expect(
+        await readdir(join(fixture.root, 'evidence', movedOriginal)),
+      ).toContain('requirements.md');
+
+      const root = native.openRoot(fixture.root);
+      try {
+        expect(evidenceExists(root, `evidence/${replacementName}`)).toBe(false);
+        expect(
+          await matchesBundle(
+            root,
+            `evidence/${replacementName}`,
+            'inception',
+            'not-a-digest',
+            fixture.root,
+          ),
+        ).toBe(false);
+      } finally {
+        native.close(root);
+      }
+      expect((await fixture.stage('inception')).code).toBe(0);
+      expect(
+        (await fixture.command('status', ['--run', fixture.runId])).code,
+      ).toBe(0);
+    },
+  );
 
   it('creates a missing root before its first descriptor-anchored transaction', async () => {
     const freshRoot = join(fixture.directory, 'new-ledger');
@@ -1056,77 +1066,85 @@ describe('ported Milestone 1 Python regression scenarios', () => {
     );
   });
 
-  it('keeps evidence publication and quarantine on the retained ledger identity', async () => {
-    await fixture.runCommand('start');
-    await fixture.stage('inception');
-    const retained = native.openRoot(fixture.root);
-    let movedRoot = `${fixture.root}-moved`;
-    const movedParent = `${fixture.directory}-ancestor-moved`;
-    const replacementBytes = Buffer.from([0, 0xff, 0xc0, 0x80, 0x41]);
-    try {
-      await writeFile(
-        join(fixture.root, fixture.runId, 'inception', 'design.md'),
-        replacementBytes,
-      );
-      const relativeSource = join(fixture.runId, 'inception');
-      const digest = await snapshot(
-        retained,
-        relativeSource,
-        'inception',
-        fixture.root,
-      );
-      await rename(fixture.root, movedRoot);
-      await mkdir(fixture.root, { mode: 0o700 });
-
-      await preserve(
-        retained,
-        relativeSource,
-        'evidence',
-        'inception',
-        digest,
-        fixture.root,
-      );
-
-      const archivedPath = join(movedRoot, 'evidence', digest);
-      expect(await readFile(join(archivedPath, 'design.md'))).toEqual(
-        replacementBytes,
-      );
-      expect(
-        await matchesBundle(
+  // Descriptor-retention guarantees belong to the POSIX addon; the portable
+  // backend fails closed instead (tests/portable-filesystem.test.ts).
+  it.skipIf(FS_BACKEND === 'portable')(
+    'keeps evidence publication and quarantine on the retained ledger identity',
+    async () => {
+      await fixture.runCommand('start');
+      await fixture.stage('inception');
+      const retained = native.openRoot(fixture.root);
+      let movedRoot = `${fixture.root}-moved`;
+      const movedParent = `${fixture.directory}-ancestor-moved`;
+      const replacementBytes = Buffer.from([0, 0xff, 0xc0, 0x80, 0x41]);
+      try {
+        await writeFile(
+          join(fixture.root, fixture.runId, 'inception', 'design.md'),
+          replacementBytes,
+        );
+        const relativeSource = join(fixture.runId, 'inception');
+        const digest = await snapshot(
           retained,
-          `evidence/${digest}`,
+          relativeSource,
+          'inception',
+          fixture.root,
+        );
+        await rename(fixture.root, movedRoot);
+        await mkdir(fixture.root, { mode: 0o700 });
+
+        await preserve(
+          retained,
+          relativeSource,
+          'evidence',
           'inception',
           digest,
           fixture.root,
-        ),
-      ).toBe(true);
-      expect(await evidenceExists(retained, `evidence/${digest}`)).toBe(true);
-      expect(await readdir(fixture.root)).toEqual([]);
+        );
 
-      await rename(fixture.directory, movedParent);
-      await mkdir(fixture.directory, { mode: 0o700 });
-      movedRoot = join(movedParent, 'ledger-moved');
-      expect(await readdir(fixture.directory)).toEqual([]);
+        const archivedPath = join(movedRoot, 'evidence', digest);
+        expect(await readFile(join(archivedPath, 'design.md'))).toEqual(
+          replacementBytes,
+        );
+        expect(
+          await matchesBundle(
+            retained,
+            `evidence/${digest}`,
+            'inception',
+            digest,
+            fixture.root,
+          ),
+        ).toBe(true);
+        expect(await evidenceExists(retained, `evidence/${digest}`)).toBe(true);
+        expect(await readdir(fixture.root)).toEqual([]);
 
-      const quarantined = await quarantineBundle(
-        retained,
-        'evidence',
-        digest,
-        fixture.root,
-      );
-      expect(await readFile(join(movedRoot, quarantined, 'design.md'))).toEqual(
-        replacementBytes,
-      );
-      expect(
-        await readdir(join(fixture.root, 'evidence')).catch(() => []),
-      ).toEqual([]);
-    } finally {
-      native.close(retained);
-      await rm(movedParent, { recursive: true, force: true });
-    }
-  });
+        await rename(fixture.directory, movedParent);
+        await mkdir(fixture.directory, { mode: 0o700 });
+        movedRoot = join(movedParent, 'ledger-moved');
+        expect(await readdir(fixture.directory)).toEqual([]);
 
-  it.each(['ledger root', 'ancestor directory'])(
+        const quarantined = await quarantineBundle(
+          retained,
+          'evidence',
+          digest,
+          fixture.root,
+        );
+        expect(
+          await readFile(join(movedRoot, quarantined, 'design.md')),
+        ).toEqual(replacementBytes);
+        expect(
+          await readdir(join(fixture.root, 'evidence')).catch(() => []),
+        ).toEqual([]);
+      } finally {
+        native.close(retained);
+        await rm(movedParent, { recursive: true, force: true });
+      }
+    },
+  );
+
+  (FS_BACKEND === 'portable' ? it.skip : it).each([
+    'ledger root',
+    'ancestor directory',
+  ])(
     'keeps production transaction events and locking on the retained identity after %s replacement',
     async (replacement) => {
       const ledger = await Ledger.open(fixture.root);
@@ -1330,10 +1348,13 @@ describe('ported Milestone 1 Python regression scenarios', () => {
   });
 
   it('test_nonprivate_root_and_corrupted_log_fail_closed', async () => {
-    const { chmod } = await import('node:fs/promises');
-    await chmod(fixture.root, 0o755);
-    expect((await fixture.runCommand('start')).code).toBe(1);
-    await chmod(fixture.root, 0o700);
+    // Windows has no POSIX mode bits; its profile ACL is the privacy check.
+    if (process.platform !== 'win32') {
+      const { chmod } = await import('node:fs/promises');
+      await chmod(fixture.root, 0o755);
+      expect((await fixture.runCommand('start')).code).toBe(1);
+      await chmod(fixture.root, 0o700);
+    }
     await writeFile(join(fixture.root, 'events.jsonl'), '{"action":', {
       flag: 'a',
     });

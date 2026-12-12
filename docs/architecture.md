@@ -44,7 +44,7 @@ The CLI does not provision an agent workspace, judge the truth of candidate test
 
 - Keep the ledger, approval records, raw logs, hidden evaluation suite, credentials, and research results under researcher control outside candidate access.
 - The researcher account is trusted. POSIX file modes and an advisory lock protect against other cooperative local processes; the lock is not a defense against a malicious process running as the same researcher.
-- The native ledger targets local macOS and Linux filesystems. Network filesystems and Windows are not supported or verified.
+- The native ledger targets local macOS and Linux filesystems. Windows is supported through the portable Node.js backend, which has weaker guarantees: path-based handles that fail closed when a directory is replaced, ledgers restricted to `%LOCALAPPDATA%` without ACL inspection, sidecar-file locks, and no directory sync. See [security and platform support](developer-guide.md#security-and-platform-support). Network filesystems are not supported or verified.
 - Candidate execution occurs only through the separately selected isolated provider; standalone workflow commands do not launch candidate code.
 - `.adlc/` is ignored by Git and preserved locally using the procedure in [the vault guide](local-adlc-vault.md).
 

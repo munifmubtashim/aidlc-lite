@@ -82,7 +82,18 @@ Experiment treatment boundaries remain: A receives no automated development CI; 
 
 ## Security and platform support
 
-The native boundary supports macOS and Linux local filesystems; Windows and network filesystems are unsupported. Linux uses openat2 resolution constraints where available and fails closed when required primitives are unavailable. macOS initial path resolution assumes a trusted namespace and does not claim protection against every same-user race during that initial walk. Once the ledger root is open, protected operations remain anchored to its retained descriptor.
+The native boundary supports macOS and Linux local filesystems; network filesystems are unsupported.
+
+Windows uses `src/portable-fs.ts`, a pure Node.js implementation of the same interface, selected automatically (no compiler needed). On macOS/Linux, `AIDLC_FS_BACKEND=portable` runs the test suite against it; outside the test suite (when `VITEST` is unset) the CLI refuses it, so the weaker lock cannot be swapped in by accident. `AIDLC_FS_BACKEND=native` forbids the portable backend. Its guarantees are weaker than the addon's:
+
+- Directory handles are a path plus the directory's file identity. Every operation re-checks that identity and fails closed if the directory was moved or replaced; it does not keep working on the original directory the way a retained descriptor does.
+- Windows has no POSIX owner or mode bits, so ownership and privacy cannot be read from `stat`. Instead the ledger must be inside `%LOCALAPPDATA%` (for example `%LOCALAPPDATA%\aidlc-lite`), compared after resolving links and junctions; any other location, such as `C:\Users\Public`, a USB drive, or a synced folder, is refused. `%LOCALAPPDATA%` is per-user by default and is neither roamed nor synced. ACLs are not inspected, so a researcher who loosens permissions on `%LOCALAPPDATA%` by hand is not detected. Inside the ledger, files are reported with a placeholder owner (`-1`, not a real uid) and owner-only mode.
+- Ledger locks use an exclusive-share-mode sidecar file (`.events.jsonl.lock`), which Windows releases if the process dies. Shared lock requests are taken exclusively.
+- No-replace renames use a hard link for files (NTFS required) and an existence check under the ledger lock for directories.
+- Directory sync is a no-op because Node.js cannot open directories on Windows; NTFS journals metadata, but power-loss durability is not claimed.
+- The optional local Docker CI provider and its shell scripts are still macOS/Linux only.
+
+Linux uses openat2 resolution constraints where available and fails closed when required primitives are unavailable. macOS initial path resolution assumes a trusted namespace and does not claim protection against every same-user race during that initial walk. Once the ledger root is open, protected operations remain anchored to its retained descriptor.
 
 The researcher account is trusted. POSIX modes and locks coordinate processes but do not defend against a malicious process running as the same user. Approval records identify the OS account and interactive input channel; they cannot prove who is at the keyboard. Do not store hidden tests, credentials, real research data, or candidate-controlled files in the ledger.
 

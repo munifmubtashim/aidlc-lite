@@ -1,9 +1,10 @@
 {
   "name": "aidlc-lite",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
+  "gypfile": false,
   "description": "A lightweight, spec-driven development toolkit for AI coding assistants.",
   "engines": {
     "node": "24.x"
@@ -32,6 +33,8 @@
   "scripts": {
     "build:native": "node scripts/build-native.mjs",
     "build": "npm run build:native && tsc -p tsconfig.build.json",
+    "smoke": "node scripts/smoke-test.mjs",
+    "test:portable": "vitest run tests/portable-filesystem.test.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "check:shell": "bash -n scripts/check-environment.sh scripts/install.sh scripts/dev-check.sh scripts/provision-local-ci-runtime.sh",
     "test": "npm run build && vitest run tests",
@@ -46,11 +49,13 @@
   "devDependencies": {
     "@types/fs-ext": "2.0.3",
     "@types/node": "24.19.2",
-    "fs-ext": "2.1.1",
     "prettier": "3.10.1",
     "typescript": "5.9.3",
     "typescript-eslint": "8.74.0",
     "vitest": "5.1.1",
     "eslint": "10.15.0"
+  },
+  "optionalDependencies": {
+    "fs-ext": "2.1.1"
   }
 }
