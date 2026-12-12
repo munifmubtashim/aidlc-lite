@@ -48,6 +48,13 @@ npm run smoke
 
 `npm run smoke` creates a throwaway ledger, runs `create`, `start`, `submit`, and `status`, and deletes it again.
 
+#### Windows troubleshooting
+
+- **Wrong Node.js version.** The installer requires Node.js 24. If `node -v` shows another version (for example 25), install [nvm-windows](https://github.com/coreybutler/nvm-windows) with `winget install CoreyButler.NVMforWindows`, then run `nvm install 24.14.0` and `nvm use 24.14.0`. Other projects can keep their own version with `nvm use`.
+- **`nvm` is not recognized.** Close the terminal and open a new PowerShell with **Run as Administrator**; restart Windows if it is still missing. `nvm use` may need administrator rights.
+- **Ledger refused with `validate root`.** On Windows the ledger must be inside `%LOCALAPPDATA%`, for example `"$env:LOCALAPPDATA\aidlc-lite"`. Public folders, USB drives, and synced folders are refused on purpose.
+- **`decide` says it needs an interactive terminal.** Run it in PowerShell or Windows Terminal, not Git Bash.
+
 The environment check verifies the host tools. The installer repeats that check, runs `npm ci`, builds the native addon and TypeScript CLI, and prints CLI help. It does not require administrator access. There is no npm installation command; package publication is disabled.
 
 ### Use Claude Code or Codex
@@ -178,7 +185,7 @@ The test suite uses synthetic data. Do not put real user data, credentials, hidd
 
 ## Security and support
 
-The native filesystem boundary supports macOS and Linux. Linux uses kernel-enforced path resolution when supported and fails closed when required primitives are unavailable. macOS initial path resolution assumes a trusted namespace; the project does not claim it can defeat every same-user race during that initial walk. Once opened, protected ledger operations remain anchored to a retained directory descriptor. Windows and network filesystems are not supported.
+The native filesystem boundary supports macOS and Linux. Linux uses kernel-enforced path resolution when supported and fails closed when required primitives are unavailable. macOS initial path resolution assumes a trusted namespace; the project does not claim it can defeat every same-user race during that initial walk. Once opened, protected ledger operations remain anchored to a retained directory descriptor. Windows is supported through the portable Node.js backend with weaker guarantees; see [platform support](docs/developer-guide.md#security-and-platform-support). Network filesystems are not supported.
 
 Approval entries identify the operating-system account and interactive input channel; they cannot prove who is at the keyboard. Back up private ledger data before migrations. Power-loss, kernel-crash, and hardware-failure recovery have not been established. Read the [security and recovery guidance](docs/developer-guide.md#security-and-platform-support) before using the ledger for important records.
 
