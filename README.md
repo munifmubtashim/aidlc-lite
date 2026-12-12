@@ -22,11 +22,11 @@ The CLI records decisions and workflow state. It does not write requirements for
 
 ### Prerequisites
 
-- macOS or Linux, Git, Node.js 24, and npm.
-- Python 3, `make`, a C/C++ compiler, and compatible Node headers to build the native addon. Python is used by `node-gyp` during installation; it is not an application runtime dependency.
+- Windows 10/11, macOS, or Linux, with Git, Node.js 24, and npm.
+- macOS and Linux only: Python 3, `make`, a C/C++ compiler, and compatible Node headers to build the native addon. Python is used by `node-gyp` during installation; it is not an application runtime dependency. Windows needs no compiler: it uses the portable Node.js filesystem backend instead of the native addon.
 - Docker is needed only for the optional local Docker CI provider. GitHub credentials are needed only for the optional remote provider. Neither Docker nor GitHub access is required for the standalone CLI. An AI assistant or paid model account is not required to run the CLI.
 
-Windows and network filesystems are not supported. The native build checks that the compiler and Node headers match the installed Node.js runtime.
+Network filesystems are not supported. The native build checks that the compiler and Node headers match the installed Node.js runtime. Windows support uses a portable backend with weaker guarantees than the POSIX addon; see [platform support](docs/developer-guide.md#security-and-platform-support).
 
 ### Install from source
 
@@ -36,6 +36,17 @@ cd aidlc-lite
 bash scripts/check-environment.sh
 bash scripts/install.sh
 ```
+
+On Windows (PowerShell or Windows Terminal), or on any platform without bash:
+
+```powershell
+git clone https://github.com/munifmubtashim/aidlc-lite.git
+cd aidlc-lite
+node scripts/install.mjs
+npm run smoke
+```
+
+`npm run smoke` creates a throwaway ledger, runs `create`, `start`, `submit`, and `status`, and deletes it again.
 
 The environment check verifies the host tools. The installer repeats that check, runs `npm ci`, builds the native addon and TypeScript CLI, and prints CLI help. It does not require administrator access. There is no npm installation command; package publication is disabled.
 
@@ -70,7 +81,9 @@ node dist/main.js --ledger "$LEDGER" permit --run "$RUN_ID" --gate inception
 node dist/main.js --ledger "$LEDGER" status --run "$RUN_ID"
 ```
 
-`decide` requires an interactive terminal. It displays the evidence digest and prompts a person to approve, request rework, or reject, with comments. `permit` returns the digest only while the decision and evidence remain valid. Continue through construction and release using the same submit, decide, and permit sequence. See the [minimum workflow](docs/minimum-workflow.md) for required evidence and the [developer guide](docs/developer-guide.md) for the full CLI reference.
+On Windows PowerShell, use `$LEDGER = "$env:LOCALAPPDATA\aidlc-lite-demo"` and `$RUN_ID = node dist/main.js --ledger $LEDGER create --task improve-validation`; the other commands are the same.
+
+`decide` requires an interactive terminal (on Windows, PowerShell or Windows Terminal; Git Bash's mintty is not detected as interactive). It displays the evidence digest and prompts a person to approve, request rework, or reject, with comments. `permit` returns the digest only while the decision and evidence remain valid. Continue through construction and release using the same submit, decide, and permit sequence. See the [minimum workflow](docs/minimum-workflow.md) for required evidence and the [developer guide](docs/developer-guide.md) for the full CLI reference.
 
 ## How the workflow fits together
 

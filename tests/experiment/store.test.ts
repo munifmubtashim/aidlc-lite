@@ -11,6 +11,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Ledger } from '../../src/ledger.js';
+import { FS_BACKEND } from '../../src/native-fs.js';
 import { parseExperimentManifest } from '../../src/experiment/manifest.js';
 import { createExperimentSchedule } from '../../src/experiment/schedule.js';
 import { ExperimentStore } from '../../src/experiment/store.js';
@@ -156,6 +157,14 @@ describe('descriptor-relative experiment store', () => {
       store.initialize(study, createExperimentSchedule(study));
       await rename(root, moved);
       await mkdir(root, { mode: 0o700 });
+      if (FS_BACKEND === 'portable') {
+        // Path-based handles fail closed instead of following the old identity.
+        await expect(
+          store.append({ runId, type: 'run-started' }),
+        ).rejects.toThrow(/changed|No such file/);
+        await expect(stat(join(root, 'experiment-control'))).rejects.toThrow();
+        return;
+      }
       await store.append({ runId, type: 'run-started' });
 
       const originalJournal = await readFile(

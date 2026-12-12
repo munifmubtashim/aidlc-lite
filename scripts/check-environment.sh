@@ -6,7 +6,7 @@ cd "$ROOT"
 
 case "$(uname -s)" in
   Darwin|Linux) ;;
-  *) printf '%s\n' 'Unsupported host: use macOS or Linux.' >&2; exit 1 ;;
+  *) printf '%s\n' 'This shell script supports macOS and Linux. On Windows run: node scripts/install.mjs' >&2; exit 1 ;;
 esac
 
 if ! command -v node >/dev/null 2>&1; then

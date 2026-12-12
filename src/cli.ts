@@ -3,6 +3,7 @@ import { createInterface } from 'node:readline/promises';
 import type { Readable, Writable } from 'node:stream';
 import { userInfo } from 'node:os';
 import { Ledger } from './ledger.js';
+import { researcherUid } from './native-fs.js';
 import { parseGate, trimPythonWhitespace } from './schemas.js';
 import { Workflow } from './workflow.js';
 
@@ -20,7 +21,7 @@ const defaultIO: CliIO = {
   writeOut: (text) => process.stdout.write(text),
   writeError: (text) => process.stderr.write(text),
   approver: () => {
-    if (process.getuid?.() === undefined) {
+    if (researcherUid() === undefined) {
       throw new Error(
         'Human approval requires a supported researcher OS identity',
       );

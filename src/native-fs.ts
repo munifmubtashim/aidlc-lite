@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { PortableFsBoundary, WINDOWS_RESEARCHER_UID } from './portable-fs.js';
 
 export interface NativeHandle {
   readonly __nativeHandle: unique symbol;
@@ -50,6 +51,45 @@ interface NativeFs {
     inode: number;
   } | null;
 }
-const require = createRequire(import.meta.url);
-const native = require('../build/Release/ledger_fs.node') as NativeFs;
-export const NativeFsBoundary = native;
+/**
+ * Which filesystem boundary this process uses. Windows always uses the
+ * portable Node.js implementation; AIDLC_FS_BACKEND=portable forces it on
+ * macOS/Linux (for testing), and AIDLC_FS_BACKEND=native forbids it.
+ */
+export const FS_BACKEND: 'native' | 'portable' = (() => {
+  const requested = process.env.AIDLC_FS_BACKEND;
+  if (
+    requested !== undefined &&
+    requested !== 'native' &&
+    requested !== 'portable'
+  ) {
+    throw new Error('AIDLC_FS_BACKEND must be "native" or "portable"');
+  }
+  if (process.platform === 'win32') {
+    if (requested === 'native') {
+      throw new Error(
+        'The native filesystem addon is not available on Windows',
+      );
+    }
+    return 'portable';
+  }
+  return requested ?? 'native';
+})();
+
+function load(): NativeFs {
+  if (FS_BACKEND === 'portable')
+    return PortableFsBoundary as unknown as NativeFs;
+  const require = createRequire(import.meta.url);
+  return require('../build/Release/ledger_fs.node') as NativeFs;
+}
+export const NativeFsBoundary = load();
+
+/**
+ * The researcher's OS user id, or undefined when it cannot be established.
+ * Windows has no POSIX uid; the portable backend reports this fixed value for
+ * files the user can open, and NTFS ACLs provide the privacy boundary.
+ */
+export function researcherUid(): number | undefined {
+  if (process.platform === 'win32') return WINDOWS_RESEARCHER_UID;
+  return process.getuid?.();
+}

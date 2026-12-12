@@ -1,0 +1,44 @@
+name: Windows support
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Environment check
+        run: node scripts/check-environment.mjs
+      - name: Install
+        run: npm ci
+      - name: Build (skips the POSIX addon)
+        run: npm run build
+      - name: Portable filesystem tests
+        run: npm run test:portable
+      - name: CLI smoke test
+        run: npm run smoke
+      - name: Full test suite
+        run: npx vitest run tests
+
+  portable-on-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci
+      - run: npm run build
+      - name: Full suite against the portable backend
+        run: npx vitest run tests
+        env:
+          AIDLC_FS_BACKEND: portable

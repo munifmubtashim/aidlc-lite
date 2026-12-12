@@ -82,7 +82,18 @@ Experiment treatment boundaries remain: A receives no automated development CI; 
 
 ## Security and platform support
 
-The native boundary supports macOS and Linux local filesystems; Windows and network filesystems are unsupported. Linux uses openat2 resolution constraints where available and fails closed when required primitives are unavailable. macOS initial path resolution assumes a trusted namespace and does not claim protection against every same-user race during that initial walk. Once the ledger root is open, protected operations remain anchored to its retained descriptor.
+The native boundary supports macOS and Linux local filesystems; network filesystems are unsupported.
+
+Windows uses `src/portable-fs.ts`, a pure Node.js implementation of the same interface, selected automatically (no compiler needed). Set `AIDLC_FS_BACKEND=portable` on macOS/Linux to run the test suite against it, or `AIDLC_FS_BACKEND=native` to forbid it. Its guarantees are weaker than the addon's:
+
+- Directory handles are a path plus the directory's file identity. Every operation re-checks that identity and fails closed if the directory was moved or replaced; it does not keep working on the original directory the way a retained descriptor does.
+- Windows has no POSIX owner or mode bits. Keep the ledger under your profile (for example `%LOCALAPPDATA%\aidlc-lite`), whose ACL already limits it to your account; the backend reports such files as researcher-owned and private.
+- Ledger locks use an exclusive-share-mode sidecar file (`.events.jsonl.lock`), which Windows releases if the process dies. Shared lock requests are taken exclusively.
+- No-replace renames use a hard link for files (NTFS required) and an existence check under the ledger lock for directories.
+- Directory sync is a no-op because Node.js cannot open directories on Windows; NTFS journals metadata, but power-loss durability is not claimed.
+- The optional local Docker CI provider and its shell scripts are still macOS/Linux only.
+
+Linux uses openat2 resolution constraints where available and fails closed when required primitives are unavailable. macOS initial path resolution assumes a trusted namespace and does not claim protection against every same-user race during that initial walk. Once the ledger root is open, protected operations remain anchored to its retained descriptor.
 
 The researcher account is trusted. POSIX modes and locks coordinate processes but do not defend against a malicious process running as the same user. Approval records identify the OS account and interactive input channel; they cannot prove who is at the keyboard. Do not store hidden tests, credentials, real research data, or candidate-controlled files in the ledger.
 
