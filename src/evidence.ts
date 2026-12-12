@@ -24,11 +24,17 @@ export const REQUIRED_EVIDENCE: Readonly<Record<Gate, readonly string[]>> = {
 
 const DIRECTORY_FLAGS = fsConstants.O_RDONLY | fsConstants.O_DIRECTORY;
 
+// Ledger-relative paths use "/"; on Windows path.join produces "\\" too.
+const SEPARATOR = process.platform === 'win32' ? /[\\/]/u : '/';
+
 function components(relativePath: string): string[] {
-  if (relativePath.startsWith('/')) {
+  if (
+    relativePath.startsWith('/') ||
+    (process.platform === 'win32' && /^(?:[\\]|[A-Za-z]:)/u.test(relativePath))
+  ) {
     throw new Error('Evidence path must be relative to the ledger directory');
   }
-  const parts = relativePath.split('/');
+  const parts = relativePath.split(SEPARATOR);
   if (parts.some((part) => part === '' || part === '.' || part === '..')) {
     throw new Error('Invalid relative evidence path');
   }
@@ -354,7 +360,9 @@ function temporaryPath(archivePath: string, temporaryName: string): string {
 }
 
 function isTemporaryArchivePath(relativePath: string): boolean {
-  return relativePath.split('/').some((part) => part.startsWith('.capture-'));
+  return relativePath
+    .split(SEPARATOR)
+    .some((part) => part.startsWith('.capture-'));
 }
 
 export async function matchesBundle(

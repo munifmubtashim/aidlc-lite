@@ -4,6 +4,12 @@ import { delimiter, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+if (process.platform === 'win32') {
+  console.log(
+    'Skipping the POSIX native addon on Windows; AI-DLC Lite uses its portable Node.js filesystem backend there.',
+  );
+  process.exit(0);
+}
 const configured = process.env.NODE_INCLUDE_DIR;
 const nodedir = process.config.variables.nodedir;
 const prefix = resolve(dirname(process.execPath), '..');

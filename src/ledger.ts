@@ -1,6 +1,6 @@
 import { constants as fsConstants } from 'node:fs';
-import { realpath, stat } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { lstat, realpath, stat } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, parse } from 'node:path';
 import {
   Gate,
   GATES,
@@ -21,7 +21,11 @@ import {
   type EventObject,
 } from './schemas.js';
 import { LedgerLock, syncDirectory, syncFile } from './locking.js';
-import { NativeFsBoundary as native, type NativeHandle } from './native-fs.js';
+import {
+  NativeFsBoundary as native,
+  researcherUid,
+  type NativeHandle,
+} from './native-fs.js';
 
 export const LEDGER_VERSION = 2;
 
@@ -356,6 +360,41 @@ function validateIntegerTokens(line: string, action: unknown): void {
   }
 }
 
+/**
+ * Windows applies ".." to the path text before touching the filesystem, so
+ * "link/../x" ignores where the link points and "file/../x" ignores that
+ * "file" is not a directory. Resolve the parent components the way POSIX
+ * does, keeping the final component untouched so the opener can still reject
+ * a final link.
+ */
+async function resolveParentLikePosix(input: string): Promise<string> {
+  const absolute = isAbsolute(input) ? input : `${process.cwd()}\\${input}`;
+  const { root } = parse(absolute);
+  const parts = absolute
+    .slice(root.length)
+    .split(/[\\/]/u)
+    .filter((part) => part !== '' && part !== '.');
+  const last = parts.pop();
+  if (last === undefined) return root;
+  let current = root;
+  for (const part of parts) {
+    if (part === '..') {
+      const info = await lstat(current);
+      if (info.isSymbolicLink()) current = await realpath(current);
+      else if (!info.isDirectory()) {
+        throw new Error('Ledger parent must be a directory');
+      }
+      current = dirname(current);
+      continue;
+    }
+    current = join(current, part);
+    if ((await lstat(current)).isSymbolicLink()) {
+      current = await realpath(current);
+    }
+  }
+  return join(current, last);
+}
+
 export class Ledger {
   private closed = false;
   private activeTransactions = 0;
@@ -393,7 +432,10 @@ export class Ledger {
     while (segments.at(-1) === '' || segments.at(-1) === '.') {
       segments.pop();
     }
-    const requested = segments.join('/') || (path.startsWith('/') ? '/' : '.');
+    let requested = segments.join('/') || (path.startsWith('/') ? '/' : '.');
+    if (process.platform === 'win32') {
+      requested = await resolveParentLikePosix(requested);
+    }
     // Validate the unresolved parent before realpath can normalize an invalid
     // file/.. traversal into a different, otherwise valid ledger directory.
     const parentInfo = await stat(dirname(requested));
@@ -435,7 +477,7 @@ export class Ledger {
       lock = await LedgerLock.acquire(this.rootHandle);
       const handle = lock.fileHandle;
       const info = native.stat(handle);
-      const uid = process.getuid?.();
+      const uid = researcherUid();
       if (
         !info.file ||
         uid === undefined ||
@@ -548,7 +590,7 @@ export class Ledger {
     }
     try {
       const info = native.stat(handle);
-      if (!info.file || info.uid !== process.getuid?.()) {
+      if (!info.file || info.uid !== researcherUid()) {
         throw new Error(
           'Legacy archive metadata must be a regular researcher-owned file',
         );

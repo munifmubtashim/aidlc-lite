@@ -1,5 +1,9 @@
 import { constants as fsConstants } from 'node:fs';
-import { NativeFsBoundary as native, type NativeHandle } from './native-fs.js';
+import {
+  NativeFsBoundary as native,
+  researcherUid,
+  type NativeHandle,
+} from './native-fs.js';
 import type { FileHandle } from 'node:fs/promises';
 
 const LOCK_RETRY_MS = 10;
@@ -56,7 +60,7 @@ export class LedgerLock {
 
     try {
       const info = native.stat(handle);
-      const uid = process.getuid?.();
+      const uid = researcherUid();
       if (
         !info.file ||
         uid === undefined ||

@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { constants as fsConstants } from 'node:fs';
-import { NativeFsBoundary as native, type NativeHandle } from '../native-fs.js';
+import {
+  NativeFsBoundary as native,
+  researcherUid,
+  type NativeHandle,
+} from '../native-fs.js';
 import {
   parseExperimentManifest,
   type ExperimentManifest,
@@ -68,7 +72,7 @@ export interface FrozenCandidateResult {
 
 function requirePrivate(handle: NativeHandle, label: string): void {
   const info = native.stat(handle);
-  const uid = process.getuid?.();
+  const uid = researcherUid();
   if (
     !info.directory ||
     uid === undefined ||
@@ -156,7 +160,7 @@ function readOptionalFile(
   const handle = native.openChild(directory, name, fsConstants.O_RDONLY);
   try {
     const info = native.stat(handle);
-    const uid = process.getuid?.();
+    const uid = researcherUid();
     if (
       !info.file ||
       uid === undefined ||
@@ -479,7 +483,7 @@ export class ExperimentStore {
 
 function requirePrivateFile(handle: NativeHandle): void {
   const info = native.stat(handle);
-  const uid = process.getuid?.();
+  const uid = researcherUid();
   if (
     !info.file ||
     uid === undefined ||
